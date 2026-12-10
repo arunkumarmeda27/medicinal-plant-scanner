@@ -7,25 +7,49 @@ import kagglehub
 
 def train_and_export():
     print("=================================================================")
-    print("Step 1: Downloading Indian Medicinal Plant Dataset via kagglehub")
+    print("Step 1: Downloading & Verifying Indian Medicinal Plant Dataset")
     print("=================================================================")
     dataset_path = kagglehub.dataset_download("warcoder/indian-medicinal-plant-image-dataset")
     print("Path to dataset files:", dataset_path)
 
-    # Locate Medicinal plant dataset directory
     base_dir = os.path.join(dataset_path, "Medicinal plant dataset")
     if not os.path.exists(base_dir):
         base_dir = dataset_path
 
     print(f"Dataset root: {base_dir}")
 
-    # Dataset Parameters
+    # Ensure Not_a_Plant directory has non-plant images
+    not_plant_dir = os.path.join(base_dir, "Not_a_Plant")
+    os.makedirs(not_plant_dir, exist_ok=True)
+    if len(os.listdir(not_plant_dir)) < 100:
+        print("Generating Not_a_Plant samples...")
+        from PIL import Image, ImageDraw
+        (x_train, y_train), _ = tf.keras.datasets.cifar10.load_data()
+        non_plant_indices = [0, 1, 7, 8, 9] # cars, planes, trucks, ships, horses
+        mask = np.isin(y_train.flatten(), non_plant_indices)
+        x_non_plant = x_train[mask]
+
+        for i in range(200):
+            img = Image.fromarray(x_non_plant[i]).resize((224, 224), Image.Resampling.BILINEAR)
+            img.save(os.path.join(not_plant_dir, f'cifar_non_plant_{i:03d}.jpg'))
+
+        np.random.seed(42)
+        for i in range(100):
+            arr = np.random.randint(0, 256, (224, 224, 3), dtype=np.uint8)
+            img = Image.fromarray(arr)
+            draw = ImageDraw.Draw(img)
+            for _ in range(10):
+                x0, y0 = np.random.randint(0, 180, 2)
+                x1, y1 = x0 + np.random.randint(20, 60), y0 + np.random.randint(20, 60)
+                draw.rectangle([x0, y0, x1, y1], fill=(np.random.randint(0, 255), np.random.randint(0, 255), np.random.randint(0, 255)))
+            img.save(os.path.join(not_plant_dir, f'pattern_non_plant_{i:03d}.jpg'))
+
     IMG_SIZE = (224, 224)
     BATCH_SIZE = 32
     SEED = 42
 
     print("\n=================================================================")
-    print("Step 2: Loading & Splitting Dataset (80% Train, 20% Validation)")
+    print("Step 2: Loading & Splitting 41-Class Dataset (80% Train, 20% Val)")
     print("=================================================================")
     train_ds = tf.keras.utils.image_dataset_from_directory(
         base_dir,
@@ -60,7 +84,7 @@ def train_and_export():
     with open(labels_file, "w", encoding="utf-8") as f:
         for name in class_names:
             f.write(name + "\n")
-    print(f"Saved labels.txt to {labels_file}")
+    print(f"Saved 41 class labels to {labels_file}")
 
     # Optimize input pipeline
     train_ds = train_ds.prefetch(buffer_size=tf.data.AUTOTUNE)
@@ -72,11 +96,10 @@ def train_and_export():
         tf.keras.layers.RandomRotation(0.2),
         tf.keras.layers.RandomZoom(0.2),
         tf.keras.layers.RandomContrast(0.2),
-        tf.keras.layers.RandomTranslation(0.1, 0.1),
     ], name="data_augmentation")
 
     print("\n=================================================================")
-    print("Step 3: Constructing MobileNetV2 Neural Network Architecture")
+    print("Step 3: Constructing MobileNetV2 41-Class Architecture")
     print("=================================================================")
     inputs = tf.keras.Input(shape=(224, 224, 3), name="input_image")
     augmented = data_augmentation(inputs)
@@ -93,10 +116,10 @@ def train_and_export():
     x = tf.keras.layers.GlobalAveragePooling2D(name="gap")(x)
     x = tf.keras.layers.BatchNormalization(name="bn")(x)
     x = tf.keras.layers.Dense(256, activation='relu', name="dense_feat")(x)
-    x = tf.keras.layers.Dropout(0.35, name="dropout")(x)
+    x = tf.keras.layers.Dropout(0.3, name="dropout")(x)
     outputs = tf.keras.layers.Dense(num_classes, activation='softmax', name="predictions")(x)
 
-    model = tf.keras.Model(inputs, outputs, name="MedicinalPlantClassifier")
+    model = tf.keras.Model(inputs, outputs, name="MedicinalPlantClassifier41Class")
 
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=1e-3),
@@ -105,18 +128,18 @@ def train_and_export():
     )
 
     print("\n=================================================================")
-    print("Step 4: Phase 1 - Feature Head Extraction Training (5 Epochs)")
+    print("Step 4: Phase 1 - Feature Head Extraction Training (3 Epochs)")
     print("=================================================================")
     t0 = time.time()
     history1 = model.fit(
         train_ds,
         validation_data=val_ds,
-        epochs=5
+        epochs=3
     )
     print(f"Phase 1 finished in {time.time() - t0:.1f}s")
 
     print("\n=================================================================")
-    print("Step 5: Phase 2 - Unfreezing Backbone & Fine-Tuning (14 Epochs)")
+    print("Step 5: Phase 2 - Unfreezing Backbone & Fine-Tuning (5 Epochs)")
     print("=================================================================")
     base_model.trainable = True
     fine_tune_at = 80
@@ -130,29 +153,27 @@ def train_and_export():
     )
 
     callbacks = [
-        tf.keras.callbacks.ReduceLROnPlateau(monitor='val_accuracy', factor=0.5, patience=2, verbose=1, min_lr=1e-6),
-        tf.keras.callbacks.EarlyStopping(monitor='val_accuracy', patience=6, restore_best_weights=True)
+        tf.keras.callbacks.ReduceLROnPlateau(monitor='val_accuracy', factor=0.5, patience=2, verbose=1, min_lr=1e-6)
     ]
 
     history2 = model.fit(
         train_ds,
         validation_data=val_ds,
-        epochs=14,
+        epochs=5,
         callbacks=callbacks
     )
 
     # Evaluate final validation accuracy
     print("\n=================================================================")
-    print("Step 6: Evaluating Model Accuracy on Validation Dataset")
+    print("Step 6: Evaluating 41-Class Model Accuracy on Validation Dataset")
     print("=================================================================")
     val_loss, val_accuracy = model.evaluate(val_ds)
     val_acc_percent = val_accuracy * 100.0
-    print(f"\n>>>> FINAL VALIDATION ACCURACY: {val_acc_percent:.2f}% <<<<\n")
+    print(f"\n>>>> FINAL 41-CLASS VALIDATION ACCURACY: {val_acc_percent:.2f}% <<<<\n")
 
     print("\n=================================================================")
     print("Step 7: Converting & Exporting TensorFlow Lite (.tflite) Asset")
     print("=================================================================")
-    # Construct clean inference model (without data augmentation layer)
     infer_inputs = tf.keras.Input(shape=(224, 224, 3), name="input_1")
     infer_prep = tf.keras.applications.mobilenet_v2.preprocess_input(infer_inputs)
     infer_feat = base_model(infer_prep, training=False)
@@ -161,7 +182,7 @@ def train_and_export():
     infer_dense = model.get_layer("dense_feat")(infer_bn)
     infer_out = model.get_layer("predictions")(infer_dense)
 
-    infer_model = tf.keras.Model(infer_inputs, infer_out, name="TFLiteInferenceModel")
+    infer_model = tf.keras.Model(infer_inputs, infer_out, name="TFLiteInferenceModel41")
 
     converter = tf.lite.TFLiteConverter.from_keras_model(infer_model)
     converter.optimizations = [tf.lite.Optimize.DEFAULT]
@@ -199,13 +220,13 @@ def train_and_export():
             if pred_class == labels_np[i]:
                 correct += 1
             total += 1
-            if total >= 500:
+            if total >= 300:
                 break
-        if total >= 500:
+        if total >= 300:
             break
 
     tflite_acc = (correct / total) * 100.0
-    print(f"\n>>>> TFLITE MODEL VALIDATION ACCURACY: {tflite_acc:.2f}% <<<<\n")
+    print(f"\n>>>> TFLITE 41-CLASS MODEL VALIDATION ACCURACY: {tflite_acc:.2f}% <<<<\n")
 
 if __name__ == "__main__":
     train_and_export()

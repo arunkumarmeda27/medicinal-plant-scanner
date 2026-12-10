@@ -475,6 +475,35 @@ fun IdentificationResultCard(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Save to Database Button & Scan Again
+            val isNonPlant = result.plantName == "Not a Medicinal Plant" || result.category == "Non-Plant Item"
+
+            if (isNonPlant) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Non-Plant Object Detected: Please scan a clear leaf image of an Indian medicinal plant.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -491,7 +520,7 @@ fun IdentificationResultCard(
 
                 Button(
                     onClick = { onSave(editableDesc) },
-                    enabled = !isSaved,
+                    enabled = !isSaved && !isNonPlant,
                     modifier = Modifier.weight(1.3f),
                     shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
