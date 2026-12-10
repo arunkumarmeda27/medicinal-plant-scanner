@@ -34,6 +34,11 @@ android {
     androidResources {
         noCompress += "tflite"
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
     buildFeatures {
         compose = true
     }
